@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { existsSync } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
@@ -11,6 +12,26 @@ const config = packageJson.prerender ?? {};
 const dist = path.join(root, config.source ?? "dist");
 const routes = [...new Set([...(config.include ?? []), "/404.html"])];
 const puppeteerArgs = config.puppeteerArgs ?? [];
+
+function getLocalChromeExecutablePath() {
+  const configuredPath = process.env.PUPPETEER_EXECUTABLE_PATH;
+  if (configuredPath && existsSync(configuredPath)) {
+    return configuredPath;
+  }
+
+  const candidates =
+    process.platform === "win32"
+      ? [
+          path.join(process.env.PROGRAMFILES ?? "", "Google/Chrome/Application/chrome.exe"),
+          path.join(process.env["PROGRAMFILES(X86)"] ?? "", "Google/Chrome/Application/chrome.exe"),
+          path.join(process.env.LOCALAPPDATA ?? "", "Google/Chrome/Application/chrome.exe"),
+          path.join(process.env.PROGRAMFILES ?? "", "Microsoft/Edge/Application/msedge.exe"),
+          path.join(process.env["PROGRAMFILES(X86)"] ?? "", "Microsoft/Edge/Application/msedge.exe"),
+        ]
+      : [];
+
+  return candidates.find((candidate) => candidate && existsSync(candidate));
+}
 
 const mimeTypes = {
   ".css": "text/css; charset=utf-8",
@@ -74,7 +95,10 @@ await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const address = server.address();
 const origin = `http://127.0.0.1:${address.port}`;
 
-const browser = await puppeteer.launch({ args: puppeteerArgs });
+const browser = await puppeteer.launch({
+  args: puppeteerArgs,
+  executablePath: getLocalChromeExecutablePath(),
+});
 try {
   const page = await browser.newPage();
   page.setDefaultTimeout(30000);
